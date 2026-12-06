@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- PhoneBox talks to your own PC over USB (localhost) or your home Wi-Fi, both plain http. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
