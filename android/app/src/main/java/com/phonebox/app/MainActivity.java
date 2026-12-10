@@ -17,8 +17,10 @@ import org.json.JSONObject;
 
 /** PhoneBox: a desk companion that shows your PC's vitals. */
 public class MainActivity extends Activity {
-    private static final String[] TITLES = {"Watchman", "Bouncer", "Assistant", "Night", "Settings"};
-    private static final String[] ICONS = {"📟", "🚪", "✅", "🌙", "🎨"};
+    private static final String[] TITLES = {"Watchman", "Deck", "Bouncer", "Assistant", "Night", "Settings"};
+    private static final String[] ICONS = {"📟", "🎮", "🚪", "✅", "🌙", "🎨"};
+    // positions in the lists above and in the pages array below
+    private static final int DECK = 1, BOUNCER = 2, ASSISTANT = 3;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -80,7 +82,7 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         night = new NightPage(this);
-        pages = new Page[]{new WatchmanPage(this), new BouncerPage(this), new AssistantPage(this), night, new SettingsPage(this)};
+        pages = new Page[]{new WatchmanPage(this), new DeckPage(this), new BouncerPage(this), new AssistantPage(this), night, new SettingsPage(this)};
         show(Math.min(prefs.getInt("tab", 0), pages.length - 1));
 
         startPolling();
@@ -100,7 +102,7 @@ public class MainActivity extends Activity {
         for (int k = 0; k < tabs.length; k++) tabs[k].setTextColor(k == i ? Theme.accent : Theme.mut);
         prefs.edit().putInt("tab", i).apply();
         pages[i].onShow();
-        if (i == 1) fetchProcs();
+        if (i == BOUNCER) fetchProcs();
     }
 
     private void fetchProcs() {
@@ -109,7 +111,7 @@ public class MainActivity extends Activity {
                 Object r = Api.get("/api/procs");
                 if (r instanceof JSONArray) {
                     final JSONArray a = (JSONArray) r;
-                    ui.post(() -> pages[1].onProcs(a));
+                    ui.post(() -> pages[BOUNCER].onProcs(a));
                 }
             } catch (Exception e) {
                 // PC unreachable, try again on the next round
@@ -137,13 +139,13 @@ public class MainActivity extends Activity {
                         Object r = Api.get("/api/claude");
                         if (r instanceof JSONObject) {
                             final JSONObject c = (JSONObject) r;
-                            ui.post(() -> pages[2].onClaude(c));
+                            ui.post(() -> pages[ASSISTANT].onClaude(c));
                         }
                     } catch (Exception e) {
                         // offline
                     }
                 }
-                if (n % 8 == 5 && current == 1) fetchProcs();
+                if (n % 8 == 5 && current == BOUNCER) fetchProcs();
                 n++;
                 try {
                     Thread.sleep(500);
