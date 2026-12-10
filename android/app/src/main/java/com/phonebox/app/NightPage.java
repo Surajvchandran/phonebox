@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -24,7 +25,7 @@ final class NightPage extends Page {
     private final MainActivity host;
     private final SharedPreferences prefs;
     private final TextView clock, date;
-    private int lastNight = -1;
+    private float lastB = -2f;   // last brightness we set (-2 = none yet), so we only change it when needed
     private int firedKey = -1;
     private boolean ringing = false;
 
@@ -41,6 +42,25 @@ final class NightPage extends Page {
         date = Ui.text(h, "", 15, Theme.mut, false);
         date.setGravity(Gravity.CENTER);
         col.addView(date, Ui.lp(h, Ui.MATCH, Ui.WRAP, 20));
+
+        // ---- brightness: your own sliders, so the phone's auto brightness no longer decides
+        LinearLayout bcard = Ui.card(h);
+        LinearLayout aRow = new LinearLayout(h);
+        aRow.setOrientation(LinearLayout.HORIZONTAL);
+        aRow.setGravity(Gravity.CENTER_VERTICAL);
+        aRow.addView(Ui.text(h, "Use the phone's auto brightness by day", 15, Theme.fg, false),
+                new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        Switch autoSw = new Switch(h);
+        autoSw.setChecked(prefs.getBoolean("dayAuto", false));
+        autoSw.setOnCheckedChangeListener((b, on) -> {
+            prefs.edit().putBoolean("dayAuto", on).apply();
+            applyBrightness(isNightNow());
+        });
+        aRow.addView(autoSw);
+        bcard.addView(aRow);
+        bcard.addView(sliderRow("Day brightness", "dayB", 70));
+        bcard.addView(sliderRow("Night brightness", "nightB", 2));
+        col.addView(bcard, Ui.lp(h, Ui.MATCH, Ui.WRAP, 12));
 
         LinearLayout card = Ui.card(h);
         card.addView(timeRow("Dim from", "dimFrom", 22 * 60));
@@ -83,6 +103,68 @@ final class NightPage extends Page {
         return row;
     }
 
+    private LinearLayout sliderRow(final String label, final String key, int def) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, Ui.dp(ctx, 10), 0, Ui.dp(ctx, 2));
+        final TextView t = Ui.text(ctx, label + "  " + prefs.getInt(key, def) + "%", 16, Theme.fg, false);
+        SeekBar bar = new SeekBar(ctx);
+        bar.setMax(100);
+        bar.setProgress(prefs.getInt(key, def));
+        try {
+            bar.getProgressDrawable().setTint(Theme.accent);
+            bar.getThumb().setTint(Theme.accent);
+        } catch (Exception e) {
+            // old phones: keep the default colours
+        }
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                int v = Math.max(1, p);              // never 0: some phones turn the screen off at 0
+                prefs.edit().putInt(key, v).apply();
+                t.setText(label + "  " + v + "%");
+                if (fromUser) host.setBrightness(v / 100f);   // live preview while you drag
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) {
+                lastB = -2f;                          // go back to the right brightness for this time of day
+                applyBrightness(isNightNow());
+            }
+        });
+        row.addView(t);
+        row.addView(bar);
+        return row;
+    }
+
+    private boolean isNight(int now) {
+        int f = prefs.getInt("dimFrom", 22 * 60);
+        int t = prefs.getInt("dimTo", 7 * 60);
+        return f <= t ? (now >= f && now < t) : (now >= f || now < t);
+    }
+
+    private boolean isNightNow() {
+        Calendar c = Calendar.getInstance();
+        return isNight(c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE));
+    }
+
+    /** Sets the real screen brightness for day or night (only when it changed). -1 means "let the phone decide". */
+    private void applyBrightness(boolean night) {
+        if (ringing) return;
+        float want;
+        if (night) want = prefs.getInt("nightB", 2) / 100f;
+        else if (prefs.getBoolean("dayAuto", false)) want = -1f;
+        else want = prefs.getInt("dayB", 70) / 100f;
+        if (want != lastB) {
+            host.setBrightness(want);
+            lastB = want;
+        }
+    }
+
     /** Called once a second by MainActivity, whichever screen is showing. */
     @Override
     void tick() {
@@ -91,14 +173,7 @@ final class NightPage extends Page {
         clock.setText(fmt(now));
         date.setText(new SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(new Date()));
 
-        int f = prefs.getInt("dimFrom", 22 * 60);
-        int t = prefs.getInt("dimTo", 7 * 60);
-        boolean night = f <= t ? (now >= f && now < t) : (now >= f || now < t);
-        int n = night ? 1 : 0;
-        if (n != lastNight && !ringing) {
-            host.setBrightness(night ? 0.01f : -1f);
-            lastNight = n;
-        }
+        applyBrightness(isNight(now));
 
         int key = cal.get(Calendar.DAY_OF_YEAR) * 1440 + now;
         if (prefs.getBoolean("alarmOn", false) && now == prefs.getInt("alarm", 7 * 60) && key != firedKey) {
@@ -129,7 +204,7 @@ final class NightPage extends Page {
                 .setPositiveButton("Stop", (d, w) -> {
                     ringing = false;
                     tg.release();
-                    lastNight = -1;
+                    lastB = -2f;
                 })
                 .show();
         beep.run();
